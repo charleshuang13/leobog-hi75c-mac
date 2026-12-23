@@ -23,6 +23,23 @@ chmod +x leobog.py
 
 No install step; `leobog.py` is a single self-contained file.
 
+## GUI app
+
+A native AppKit window app lives in [`gui/`](gui/) (Swift, no third-party UI deps):
+
+```sh
+cd gui
+./build.sh              # needs Xcode command line tools + libusb
+open LEOBOG.app
+```
+
+It shows the live connection status (wired / 2.4G dongle), an effect picker, a
+brightness slider, a colour well plus preset swatches, and an off button.
+`build.sh` bundles `libusb-1.0.dylib` inside `LEOBOG.app/Contents/Frameworks`
+and patches the install name, so the built app runs without a global libusb.
+
+![screenshot](docs/screenshot.png)
+
 ## Usage
 
 ```
