@@ -35,9 +35,10 @@ EFFECT_BY_NAME = {v: k for k, v in EFFECTS.items()}
 
 CFG_LEN = 128
 CFG_EFFECT_OFFSET = 10        # lighting effect id
-CFG_EFFECT_PARAMS = 64        # brightness/speed/flags, 2 bytes per effect id
+CFG_EFFECT_PARAMS = 64        # per-effect params: 2 bytes each, effect e at 64 + 2*(e-1)
+#                                byte 0 = brightness 0..9, byte 1 = (speed<<4)|colour-mode
 PALETTE_LEN = 512
-PALETTE_MAIN_COLOR = 29       # palette data offset of color #1 of group 1 (R,G,B)
+PALETTE_MAIN_COLOR = 21       # colour #1 of group 1 (the "fixed on" colour), RGB at 21..23
 PERKEY_LEN = 378              # 126 LEDs * RGB, interleaved
 PERKEY_LEDS = 90              # LEDs actually present on Hi75C Pro (index 0..89)
 
@@ -142,15 +143,23 @@ class Wired:
             return self._get_feature(read_len)
         return b""
 
-    def read(self, cmd, length):
-        """Read command: send header, then GET_REPORT."""
-        return self.request(cmd, b"", read_len=length)
+    def read(self, cmd, length, sub=0):
+        """Read command: header declares the requested length, then GET_REPORT."""
+        payload = self._pack(cmd, b"")
+        payload[1] = sub
+        payload[5] = length & 0xFF
+        payload[6] = (length >> 8) & 0xFF
+        rc = self._set_feature(payload)
+        if rc < 0:
+            raise IOError("SET_REPORT failed (%d)" % rc)
+        time.sleep(0.03)
+        return self._get_feature(520)
 
     def write(self, cmd, data):
         self.request(cmd, data, read_len=0)
 
     def model(self):
-        r = self.read(0x82, 14)
+        r = self.read(0x82, 6, sub=1)
         return r[13] if len(r) > 13 else None
 
     def get_config(self):
@@ -175,13 +184,17 @@ class Wired:
         for i, (r, g, b) in enumerate(colors[:PERKEY_LEDS]):
             data[i * 3:i * 3 + 3] = bytes((r, g, b))
         data[PERKEY_LEN - 2:PERKEY_LEN] = b"\x5A\xA5"
-        self.write(0x08, bytes(data))
+        # the keyboard drops single frames - send a few
+        for _ in range(3):
+            self.write(0x08, bytes(data))
+            time.sleep(0.15)
 
     def enter_self_define(self):
         cfg = self.get_config()
         if cfg[CFG_EFFECT_OFFSET] != EFFECT_BY_NAME["self_define"]:
             cfg[CFG_EFFECT_OFFSET] = EFFECT_BY_NAME["self_define"]
             self.set_config(cfg)
+            time.sleep(0.1)
         return cfg
 
 
@@ -251,7 +264,7 @@ def cmd_info(args):
         model = dev.model()
         c = dev.get_config()
         eid = c[CFG_EFFECT_OFFSET]
-        brightness = c[CFG_EFFECT_PARAMS + 2 * eid]
+        brightness = c[CFG_EFFECT_PARAMS + 2 * (eid - 1)]
         print("model       : %s (0x%02X)" % ("Hi75C Pro" if model == MODEL_ID_HI75C_PRO else "unknown", model or 0))
         print("effect      : %d %s" % (eid, effect_name(eid)))
         print("brightness  : %d" % brightness)
@@ -284,14 +297,11 @@ def cmd_color(args):
     r, g, b = args.color if isinstance(args.color, tuple) else parse_color(args.color)
     kind, dev = open_device()
     if kind == "wired":
-        cfg = dev.get_config()
-        if cfg[CFG_EFFECT_OFFSET] != EFFECT_BY_NAME["fixed_on"]:
-            cfg[CFG_EFFECT_OFFSET] = EFFECT_BY_NAME["fixed_on"]
-            dev.set_config(cfg)
-        pal = dev.get_palette()
-        pal[PALETTE_MAIN_COLOR:PALETTE_MAIN_COLOR + 3] = bytes((r, g, b))
-        dev.set_palette(pal)
-        print("color %02X%02X%02X (wired, fixed_on)" % (r, g, b))
+        # Wired solid colour: Self-define mode + a per-LED frame.  (The fixed_on
+        # effect + palette route does not give a single colour on this firmware.)
+        dev.enter_self_define()
+        dev.set_perkey([(r, g, b)] * PERKEY_LEDS)
+        print("color %02X%02X%02X (wired, Self-define per-LED frame)" % (r, g, b))
     else:
         dev.solid(r, g, b)
         print("color %02X%02X%02X (wireless; keyboard must be in Self-define mode)" % (r, g, b))
@@ -316,7 +326,7 @@ def cmd_brightness(args):
     level = max(0, min(9, args.level))
     cfg = dev.get_config()
     eid = cfg[CFG_EFFECT_OFFSET]
-    cfg[CFG_EFFECT_PARAMS + 2 * eid] = level
+    cfg[CFG_EFFECT_PARAMS + 2 * (eid - 1)] = level
     dev.set_config(cfg)
     print("brightness of effect %d set to %d" % (eid, level))
 

@@ -27,18 +27,39 @@ No install step; `leobog.py` is a single self-contained file.
 
 ```
 leobog.py info                   # connection type, model, current effect / brightness (wired)
-leobog.py effects                # list affect ids
+leobog.py effects                # list effect ids
 leobog.py effect <id|name>       # set lighting effect            (wired only)
-leobog.py color <RRGGBB|#RRGGBB|R,G,B>   # solid colour         (wired: fixed_on + palette; wireless: 0x88 frame)
+leobog.py color <RRGGBB|#RRGGBB|R,G,B>   # solid colour (wired: Self-define + per-LED frame; wireless: 0x88 frame)
 leobog.py brightness <0-9>       # brightness of current effect   (wired only)
 leobog.py perkey --all RRGGBB    # paint every LED one colour     (wired, switches to Self-define)
 leobog.py off                    # lighting off
 ```
 
-Effect names: `fixed_on, breathe, rainbow, flash_away, raindrops, rainbow_wheel,
-ripples_shining, stars_twinkle, shadow_disappear, retro_snake, neon_stream,
-reaction, sine_wave, retinue_scanning, rotating_windmill, colorful_waterfall,
-blossoming, rotating_storm, self_define, off` (ids 1..20).
+Effect ids and names (taken from the official app's text table; 2, 3, 19 and 20
+verified on hardware):
+
+| id | name | 中文 |
+|---|---|---|
+| 1 | fixed_on | 常亮模式 (renders the 7-colour palette as a static rainbow) |
+| 2 | breathe | 呼吸模式 |
+| 3 | rainbow | 梦幻彩虹 (multi-colour cycling) |
+| 4 | flash_away | 一触即发 |
+| 5 | raindrops | 雨中漫步 |
+| 6 | rainbow_wheel | 彩虹轮盘 |
+| 7 | ripples_shining | 涟漪扩散 |
+| 8 | stars_twinkle | 繁星点点 |
+| 9 | shadow_disappear | 踏雪无痕 |
+| 10 | retro_snake | 川流不息 |
+| 11 | neon_stream | 随波逐流 |
+| 12 | reaction | 如影随形 |
+| 13 | sine_wave | 正弦光波 |
+| 14 | retinue_scanning | 左右扫描 |
+| 15 | rotating_windmill | 旋转风车 |
+| 16 | colorful_waterfall | 七彩瀑布 |
+| 17 | blossoming | 花开富贵 |
+| 18 | rotating_storm | 旋转风暴 |
+| 19 | self_define | 自定义模式 (per-LED frames are rendered here) |
+| 20 | off | 关闭 |
 
 ### Wired vs 2.4 GHz — what works where
 
@@ -46,7 +67,7 @@ blossoming, rotating_storm, self_define, off` (ids 1..20).
 |---|---|---|
 | Read model / config | ✅ feature report `0x06` | ❌ no config channel |
 | Set effect / brightness | ✅ config block write | ❌ (switch it with the keyboard's Fn keys, or once over USB) |
-| Solid colour | ✅ palette write (effect `fixed_on`) | ✅ `0x88` frame — **only while the keyboard is in Self-define mode** |
+| Solid colour | ✅ Self-define + `0x08` per-LED frame | ✅ `0x88` frame — **only while the keyboard is in Self-define mode** |
 | Per-key RGB | ✅ `0x08` frame (Self-define mode) | ⚠️ only solid fill is decoded so far |
 | Bluetooth | ❌ no vendor channel at all | ❌ |
 
@@ -72,10 +93,13 @@ headers, commands, LED map caveats, wireless frame). Quick version:
   [4..5]=01 00 [6..7]=len LE` + data (blocks end with `5A A5`).
   - `0x82` read 6 → model (`A3` = Hi75C Pro)
   - `0x84` / `0x04` read/write 128-byte config block — **effect id lives at
-    payload offset 10**, brightness for effect `e` at `64 + 2*e`
-  - `0x8A` / `0x0A` read/write 512-byte colour palette (fixed-on colour at data offset 29–31)
+    payload offset 10**; per-effect params start at 64, two bytes per effect
+    (effect `e` at `64 + 2*(e-1)`: brightness 0..9, then `speed<<4 | colour mode`)
+  - `0x8A` / `0x0A` read/write 512-byte colour palette (7 colours × 21 bytes per group;
+    changing it did **not** give a single colour in the `fixed_on` effect — see PROTOCOL.md)
   - `0x08` write 378 bytes — per-LED RGB, **interleaved** R,G,B × 126 LEDs
-    (90 LEDs present, indices 0..89); only rendered in Self-define mode
+    (90 LEDs present, indices 0..89); only rendered in Self-define mode, and
+    frames have to be repeated (the keyboard drops single frames)
 - **2.4 GHz dongle** — HID output report `0x13`, 20 bytes, checksum =
   `sum(bytes[0..18]) & 0xFF` at byte 19:
   `13 88 01 00 23 R G B 00…` paints every LED one colour. Frames must be
