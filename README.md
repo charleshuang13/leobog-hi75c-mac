@@ -2,10 +2,17 @@
 
 Control the lighting of a **LEOBOG Hi75C Pro** keyboard from macOS — wired USB or 2.4 GHz dongle.
 
+中文说明：[README.zh-CN.md](README.zh-CN.md)
+
 The official driver (LEOBOG ONE, `OemDrv.exe`) is a Windows-only MFC application.
 This project replaces it with a small Python CLI that talks to the keyboard over
 USB HID vendor commands, discovered by USB capture + protocol notes from other
 open-source projects (see Credits) and verified on real hardware on macOS.
+
+## Download (prebuilt app)
+
+Grab `LEOBOG.app.zip` from [Releases](https://github.com/charleshuang13/leobog-hi75c-mac/releases),
+unzip and drag it to Applications (Apple Silicon / arm64, macOS 12+, libusb is bundled).
 
 ## Requirements
 
